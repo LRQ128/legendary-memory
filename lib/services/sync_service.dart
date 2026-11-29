@@ -346,17 +346,37 @@ class SyncService extends ChangeNotifier {
     return [];
   }
 
+  /// 云端未升级时这些列不存在，需降级重试
+  static const _optionalColumns = ['book_id', 'to_account', 'tags', 'flag', 'payer'];
+
+  void _stripOptional(Map<String, dynamic> json) {
+    for (final k in _optionalColumns) {
+      json.remove(k);
+    }
+  }
+
   Future<bool> _uploadTransaction(Transaction tx) async {
     try {
       final json = tx.toRemoteJson(_userId!);
       json.remove('id');
-      final response = await http
+      var response = await http
           .post(
             Uri.parse('$_supabaseUrl/rest/v1/transactions'),
             headers: _headers,
             body: jsonEncode(json),
           )
           .timeout(const Duration(seconds: 10));
+      // 400 通常是云端缺列（未执行升级 SQL），去掉扩展字段重试
+      if (response.statusCode == 400) {
+        _stripOptional(json);
+        response = await http
+            .post(
+              Uri.parse('$_supabaseUrl/rest/v1/transactions'),
+              headers: _headers,
+              body: jsonEncode(json),
+            )
+            .timeout(const Duration(seconds: 10));
+      }
       if (response.statusCode == 201) {
         final List result = jsonDecode(response.body);
         if (result.isNotEmpty) {
@@ -376,7 +396,7 @@ class SyncService extends ChangeNotifier {
       final json = tx.toRemoteJson(_userId!);
       json.remove('id');
       json.remove('user_id');
-      final response = await http
+      var response = await http
           .patch(
             Uri.parse(
                 '$_supabaseUrl/rest/v1/transactions?id=eq.${tx.remoteId}'),
@@ -384,6 +404,17 @@ class SyncService extends ChangeNotifier {
             body: jsonEncode(json),
           )
           .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 400) {
+        _stripOptional(json);
+        response = await http
+            .patch(
+              Uri.parse(
+                  '$_supabaseUrl/rest/v1/transactions?id=eq.${tx.remoteId}'),
+              headers: _headers,
+              body: jsonEncode(json),
+            )
+            .timeout(const Duration(seconds: 10));
+      }
       if (response.statusCode == 200 || response.statusCode == 204) {
         await _db.markSynced(tx.id!, 1);
         return true;

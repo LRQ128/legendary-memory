@@ -121,7 +121,7 @@ class Transaction {
       date: DateTime.parse(json['date']),
       account: json['account'] ?? '默认',
       payer: json['payer'] ?? '',
-      bookId: (json['book_id'] as num?)?.toInt(),
+      bookId: (json['book_id'] as num?)?.toInt() ?? 1,
       toAccount: json['to_account'] as String?,
       tags: json['tags'] ?? '',
       flag: json['flag'] ?? '',
