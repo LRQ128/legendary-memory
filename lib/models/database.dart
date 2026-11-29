@@ -20,7 +20,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'daily_accounting.db');
     return await openDatabase(
       path,
-      version: 13,
+      version: 14,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -39,6 +39,8 @@ class DatabaseHelper {
         payer TEXT DEFAULT '',
         bookId INTEGER DEFAULT 1,
         toAccount TEXT DEFAULT NULL,
+        tags TEXT DEFAULT '',
+        flag TEXT DEFAULT '',
         createdAt TEXT NOT NULL,
         images TEXT DEFAULT '',
         remoteId TEXT DEFAULT NULL,
@@ -742,6 +744,29 @@ class DatabaseHelper {
   }
 
   // === Account CRUD ===
+  // === 还款提醒 ===
+  Future<List<Map<String, dynamic>>> getRepaymentReminders() async {
+    final db = await database;
+    return await db.query('repayment_reminders', orderBy: 'dueDate ASC');
+  }
+
+  Future<int> addRepaymentReminder(
+      String accountName, double amount, String dueDate, String note) async {
+    final db = await database;
+    return await db.insert('repayment_reminders', {
+      'accountName': accountName,
+      'amount': amount,
+      'dueDate': dueDate,
+      'note': note,
+      'syncStatus': 0,
+    });
+  }
+
+  Future<void> deleteRepaymentReminder(int id) async {
+    final db = await database;
+    await db.delete('repayment_reminders', where: 'id = ?', whereArgs: [id]);
+  }
+
   // === Book CRUD（多账本）===
   Future<List<Book>> getBooks() async {
     final db = await database;

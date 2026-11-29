@@ -27,6 +27,9 @@ class AccountingProvider extends ChangeNotifier {
   // 分类预算
   Map<String, double> _categoryBudgets = {};
   Map<String, double> get categoryBudgets => _categoryBudgets;
+  // 还款提醒
+  List<Map<String, dynamic>> _repayments = [];
+  List<Map<String, dynamic>> get repayments => _repayments;
   DateTime _selectedDate = DateTime.now();
   String _selectedMonth = DateFormat('yyyy-MM').format(DateTime.now());
 
@@ -335,6 +338,22 @@ class AccountingProvider extends ChangeNotifier {
   Future<void> setCategoryBudget(String category, double amount) async {
     await _db.setCategoryBudget(category, amount, _selectedMonth);
     await loadCategoryBudgets();
+  }
+
+  Future<void> loadRepayments() async {
+    _repayments = await _db.getRepaymentReminders();
+    notifyListeners();
+  }
+
+  Future<void> addRepayment(
+      String accountName, double amount, String dueDate, String note) async {
+    await _db.addRepaymentReminder(accountName, amount, dueDate, note);
+    await loadRepayments();
+  }
+
+  Future<void> deleteRepayment(int id) async {
+    await _db.deleteRepaymentReminder(id);
+    await loadRepayments();
   }
 
   Future<void> deleteCategoryBudget(String category) async {

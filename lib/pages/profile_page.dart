@@ -257,6 +257,20 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
+          // 还款提醒
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.credit_card, color: Colors.deepPurple),
+              title: const Text('还款提醒'),
+              subtitle: Text(provider.repayments.length > 0
+                  ? '${provider.repayments.length} 个待还提醒'
+                  : '管理信用卡/贷款还款'),
+              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+              onTap: () => _showRepayments(context),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // Data management
           Card(
             child: Column(
@@ -332,6 +346,115 @@ class ProfilePage extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showRepayments(BuildContext context) async {
+    final provider = context.read<AccountingProvider>();
+    await provider.loadRepayments();
+    if (!context.mounted) return;
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('还款提醒',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            for (final r in provider.repayments)
+              ListTile(
+                leading:
+                    const Icon(Icons.event, color: Colors.deepPurple),
+                title: Text(r['accountName'] as String),
+                subtitle: Text(
+                    '还款日 ${r['dueDate']}${(r['note'] ?? '').isEmpty ? '' : ' · ${r['note']}'}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('¥${(r['amount'] as num).toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600)),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: Colors.red),
+                      onPressed: () async {
+                        await provider
+                            .deleteRepayment(r['id'] as int);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          _showRepayments(context);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.add, color: Colors.deepPurple),
+              title: const Text('新增还款提醒'),
+              onTap: () => _addRepaymentDialog(ctx, provider),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addRepaymentDialog(BuildContext ctx,
+      AccountingProvider provider) async {
+    final aCtrl = TextEditingController();
+    final amtCtrl = TextEditingController();
+    final dateCtrl = TextEditingController(
+        text: DateTime.now()
+            .add(const Duration(days: 14))
+            .toIso8601String()
+            .substring(0, 10));
+    final noteCtrl = TextEditingController();
+    await showDialog(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        title: const Text('新增还款提醒'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                  controller: aCtrl,
+                  decoration: const InputDecoration(
+                      labelText: '账户/名称', hintText: '如：招行信用卡')),
+              TextField(
+                  controller: amtCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: '应还金额', prefixText: '¥ ')),
+              TextField(
+                  controller: dateCtrl,
+                  decoration: const InputDecoration(labelText: '还款日(YYYY-MM-DD)')),
+              TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(labelText: '备注(可选)')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () {
+                final name = aCtrl.text.trim();
+                final amt = double.tryParse(amtCtrl.text);
+                final date = dateCtrl.text.trim();
+                if (name.isNotEmpty && amt != null && amt > 0) {
+                  provider
+                      .addRepayment(name, amt, date, noteCtrl.text.trim());
+                  Navigator.pop(dctx);
+                }
+              },
+              child: const Text('保存')),
         ],
       ),
     );

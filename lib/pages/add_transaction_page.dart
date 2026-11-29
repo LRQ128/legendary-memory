@@ -26,6 +26,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
   String _payer = ''; // 情侣记账：本笔付款人
   String _account = ''; // 记账账户
   String _toAccount = ''; // 转账转入账户
+  String _tags = ''; // 标签（逗号分隔）
+  String _flag = ''; // 标记：''普通 / reimburse报销 / refund退款
   late DateTime _date;
   Transaction? _editing; // 编辑模式下的原始记录
   final List<String> _images = []; // 附件图片路径
@@ -120,6 +122,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       _account = _editing!.account;
       if (_editing!.type == 'transfer') _type = 'transfer';
       _toAccount = _editing!.toAccount ?? '';
+      _tags = _editing!.tags;
+      _flag = _editing!.flag;
       _date = _editing!.date;
       _images.addAll(_editing!.images);
     } else {
@@ -279,6 +283,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       account: _account.isEmpty ? defaultAccount : _account,
       toAccount: isTransfer ? (_toAccount.isEmpty ? null : _toAccount) : null,
       payer: effectivePayer,
+      tags: _tags,
+      flag: _flag,
       bookId: provider.currentBookId,
       images: _images,
     );
@@ -981,31 +987,86 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
   }
 
   void _showNoteDialog() {
-    final controller = TextEditingController(text: _note);
+    final noteCtrl = TextEditingController(text: _note);
+    final tagCtrl = TextEditingController(text: _tags);
+    // 标记选项
+    final flags = [
+      ('', '普通'),
+      ('reimburse', '报销'),
+      ('refund', '退款'),
+    ];
+    String tempFlag = _flag;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('添加备注'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: '输入备注内容',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('备注 / 标签 / 标记'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('备注',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: '输入备注内容',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text('标签（逗号分隔）',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: tagCtrl,
+                  decoration: const InputDecoration(
+                    hintText: '如：家庭,日常',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text('标记',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 6),
+                Row(
+                  children: flags.map((f) {
+                    final selected = tempFlag == f.$1;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(f.$2),
+                        selected: selected,
+                        onSelected: (_) =>
+                            setDialogState(() => tempFlag = f.$1),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('取消')),
+            TextButton(
+                onPressed: () {
+                  setState(() {
+                    _note = noteCtrl.text;
+                    _tags = tagCtrl.text.trim();
+                    _flag = tempFlag;
+                  });
+                  Navigator.pop(ctx);
+                },
+                child: const Text('确定')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消')),
-          TextButton(
-              onPressed: () {
-                setState(() => _note = controller.text);
-                Navigator.pop(ctx);
-              },
-              child: const Text('确定')),
-        ],
       ),
     );
   }

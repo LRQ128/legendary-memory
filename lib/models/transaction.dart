@@ -9,6 +9,8 @@ class Transaction {
   final String payer; // 付款人：瑞泉 / 京京，空字符串表示未指定
   final int? bookId; // 所属账本
   final String? toAccount; // 转账时的转入账户
+  final String tags; // 标签（逗号分隔）
+  final String flag; // 报销/退款 标记
   final DateTime createdAt;
   final List<String> images;
 
@@ -28,6 +30,8 @@ class Transaction {
     this.payer = '',
     this.bookId,
     this.toAccount,
+    this.tags = '',
+    this.flag = '',
     DateTime? createdAt,
     List<String>? images,
     this.remoteId,
@@ -49,6 +53,8 @@ class Transaction {
         'payer': payer,
         'bookId': bookId,
         'toAccount': toAccount,
+        'tags': tags,
+        'flag': flag,
         'createdAt': createdAt.toIso8601String(),
         'images': images.join('|'),
         'remoteId': remoteId,
@@ -70,6 +76,8 @@ class Transaction {
       payer: map['payer'] ?? '',
       bookId: map['bookId'] as int?,
       toAccount: map['toAccount'] as String?,
+      tags: map['tags'] ?? '',
+      flag: map['flag'] ?? '',
       createdAt: DateTime.parse(map['createdAt'] ?? map['date']),
       images: (imagesStr != null && imagesStr.isNotEmpty)
           ? imagesStr.split('|').where((s) => s.isNotEmpty).toList()
@@ -95,6 +103,8 @@ class Transaction {
         'payer': payer,
         'book_id': bookId,
         'to_account': toAccount,
+        'tags': tags,
+        'flag': flag,
         'created_at': createdAt.toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -113,6 +123,8 @@ class Transaction {
       payer: json['payer'] ?? '',
       bookId: (json['book_id'] as num?)?.toInt(),
       toAccount: json['to_account'] as String?,
+      tags: json['tags'] ?? '',
+      flag: json['flag'] ?? '',
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'])
           : DateTime.parse(json['date']),
@@ -137,6 +149,8 @@ class Transaction {
     String? payer,
     int? bookId,
     String? toAccount,
+    String? tags,
+    String? flag,
     List<String>? images,
     String? remoteId,
     DateTime? updatedAt,
@@ -153,6 +167,8 @@ class Transaction {
         payer: payer ?? this.payer,
         bookId: bookId ?? this.bookId,
         toAccount: toAccount ?? this.toAccount,
+        tags: tags ?? this.tags,
+        flag: flag ?? this.flag,
         createdAt: createdAt,
         images: images ?? this.images,
         remoteId: remoteId ?? this.remoteId,
