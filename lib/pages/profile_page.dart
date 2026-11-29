@@ -298,6 +298,13 @@ class ProfilePage extends StatelessWidget {
                     );
                   },
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.savings_outlined, color: Colors.orange),
+                  title: const Text('分类预算'),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                  onTap: () => _showBudgetManage(context),
+                ),
               ],
             ),
           ),
@@ -328,6 +335,134 @@ class ProfilePage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _showBudgetManage(BuildContext context) async {
+    final provider = context.read<AccountingProvider>();
+    await provider.loadCategoryBudgets();
+    if (!context.mounted) return;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (bctx) {
+        final budgets = provider.categoryBudgets;
+        final cats = [
+          ...provider.expenseCategories,
+          ...budgets.keys.where((k) => !provider.expenseCategories.contains(k)),
+        ];
+        return DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          maxChildSize: 0.9,
+          builder: (ctx, scrollController) => Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('分类预算（本月）',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  children: [
+                    for (final c in cats) _buildBudgetRow(bctx, provider, c, budgets[c]),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBudgetRow(BuildContext bctx, AccountingProvider provider,
+      String cat, double? budget) {
+    final spent = provider.categoryExpense[cat] ?? 0.0;
+    final pct = (budget ?? 0) > 0 ? spent / budget! : 0.0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: GestureDetector(
+        onTap: () => _editBudget(bctx, provider, cat, budget),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(cat,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    if (budget != null)
+                      Text('¥${spent.toStringAsFixed(0)}/¥${budget!.toStringAsFixed(0)}',
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: pct >= 1
+                                  ? Colors.red
+                                  : Colors.teal)),
+                    if (budget == null)
+                      Text('未设预算', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: pct.clamp(0.0, 1.0).toDouble(),
+                    minHeight: 6,
+                    backgroundColor: Colors.grey[200],
+                    color: pct >= 1
+                        ? Colors.red
+                        : (pct >= 0.8 ? Colors.orange : Colors.teal),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editBudget(BuildContext bctx, AccountingProvider provider,
+      String cat, double? budget) async {
+    final ctrl = TextEditingController(
+        text: budget != null ? budget.toString() : '');
+    final confirm = await showDialog<bool>(
+      context: bctx,
+      builder: (ctx) => AlertDialog(
+        title: Text('$cat · 本月预算'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: const InputDecoration(
+              hintText: '输入预算金额',
+              prefixText: '¥ '),
+        ),
+        actions: [
+          if (budget != null)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('删除', style: TextStyle(color: Colors.red))),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    if (confirm == null) return;
+    if (confirm == false) {
+      await provider.deleteCategoryBudget(cat);
+    } else {
+      final v = double.tryParse(ctrl.text);
+      if (v != null && v > 0) {
+        await provider.setCategoryBudget(cat, v);
+      }
+    }
   }
 
   Future<void> _showBookSwitcher(BuildContext context) async {

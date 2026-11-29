@@ -20,7 +20,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'daily_accounting.db');
     return await openDatabase(
       path,
-      version: 11,
+      version: 13,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -38,6 +38,7 @@ class DatabaseHelper {
         account TEXT DEFAULT '默认',
         payer TEXT DEFAULT '',
         bookId INTEGER DEFAULT 1,
+        toAccount TEXT DEFAULT NULL,
         createdAt TEXT NOT NULL,
         images TEXT DEFAULT '',
         remoteId TEXT DEFAULT NULL,
@@ -87,6 +88,17 @@ class DatabaseHelper {
     ''');
     await db.execute("INSERT INTO books(name, icon, createdAt) VALUES('日常账本', 'menu_book', ?)",
       [DateTime.now().toIso8601String()]);
+
+    // 分类预算表
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS category_budgets(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        amount REAL NOT NULL,
+        month TEXT NOT NULL,
+        UNIQUE(category, month)
+      )
+    ''');
 
     // 唯一索引：防止同一条云端数据重复插入
     await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_remoteId ON transactions(remoteId) WHERE remoteId IS NOT NULL AND remoteId != ""');
@@ -353,7 +365,19 @@ class DatabaseHelper {
       double bal = 0;
       for (final r in rows) {
         final amt = (r['amount'] as num).toDouble();
-        bal += r['type'] == 'income' ? amt : -amt;
+        if (r['type'] == 'income') {
+          bal += amt;
+        } else if (r['type'] == 'transfer') {
+          bal -= amt; // 转出账户
+        } else {
+          bal -= amt;
+        }
+      }
+      // 若是转出账户，加上作为转入的金额
+      final inRows = await db.rawQuery(
+          'SELECT toAccount, amount FROM transactions WHERE toAccount = ?', [name]);
+      for (final r in inRows) {
+        bal += (r['amount'] as num).toDouble();
       }
       await db.update('accounts', {'balance': bal},
           where: 'name = ?', whereArgs: [name]);
@@ -653,6 +677,42 @@ class DatabaseHelper {
         ? await db.query('transactions', where: 'bookId = ?', whereArgs: [bookId], orderBy: 'date DESC, createdAt DESC')
         : await db.query('transactions', orderBy: 'date DESC, createdAt DESC');
     return maps.map((m) => Transaction.fromMap(m)).toList();
+  }
+
+  // === 分类预算 ===
+  Future<List<Map<String, dynamic>>> getCategoryBudgets(String month) async {
+    final db = await database;
+    return await db.query('category_budgets',
+        where: 'month = ?', whereArgs: [month]);
+  }
+
+  Future<void> setCategoryBudget(String category, double amount, String month) async {
+    final db = await database;
+    await db.insert('category_budgets', {
+      'category': category,
+      'amount': amount,
+      'month': month,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteCategoryBudget(String category, String month) async {
+    final db = await database;
+    await db.delete('category_budgets',
+        where: 'category = ? AND month = ?', whereArgs: [category, month]);
+  }
+
+  /// 当月某分类的实际支出
+  Future<double> getCategoryExpenseAmount(String category, String month, {int? bookId}) async {
+    final db = await database;
+    final maps = bookId != null
+        ? await db.rawQuery(
+            'SELECT SUM(amount) as total FROM transactions WHERE category = ? AND date LIKE ? AND type = ? AND bookId = ?',
+            [category, '$month%', 'expense', bookId])
+        : await db.rawQuery(
+            'SELECT SUM(amount) as total FROM transactions WHERE category = ? AND date LIKE ? AND type = ?',
+            [category, '$month%', 'expense']);
+    if (maps.isEmpty || maps.first['total'] == null) return 0.0;
+    return (maps.first['total'] as num).toDouble();
   }
 
   Future<List<Budget>> getAllBudgets() async {

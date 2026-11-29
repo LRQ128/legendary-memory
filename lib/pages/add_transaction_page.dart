@@ -24,6 +24,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
   String _amountDisplay = '0.00';
   String _note = '';
   String _payer = ''; // 情侣记账：本笔付款人
+  String _account = ''; // 记账账户
+  String _toAccount = ''; // 转账转入账户
   late DateTime _date;
   Transaction? _editing; // 编辑模式下的原始记录
   final List<String> _images = []; // 附件图片路径
@@ -115,6 +117,9 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       _amountDisplay = _editing!.amount.toStringAsFixed(2);
       _note = _editing!.note;
       _payer = _editing!.payer;
+      _account = _editing!.account;
+      if (_editing!.type == 'transfer') _type = 'transfer';
+      _toAccount = _editing!.toAccount ?? '';
       _date = _editing!.date;
       _images.addAll(_editing!.images);
     } else {
@@ -258,14 +263,23 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
     final effectivePayer = provider.coupleMode
         ? (_payer.isEmpty ? provider.currentIdentity : _payer)
         : '';
+    final isTransfer = _type == 'transfer';
+    final defaultAccount = provider.accounts.isNotEmpty
+        ? provider.accounts.first.name
+        : '默认';
     final tx = Transaction(
       id: _editing?.id, // 编辑模式保留原ID
-      type: _type == 'expense' ? 'expense' : 'income',
+      type: isTransfer
+          ? 'transfer'
+          : (_type == 'expense' ? 'expense' : 'income'),
       amount: _parsedAmount,
-      category: _category,
+      category: isTransfer ? '转账' : _category,
       note: _note,
       date: _date,
+      account: _account.isEmpty ? defaultAccount : _account,
+      toAccount: isTransfer ? (_toAccount.isEmpty ? null : _toAccount) : null,
       payer: effectivePayer,
+      bookId: provider.currentBookId,
       images: _images,
     );
     try {
@@ -358,6 +372,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               children: [
                 _buildTab('支出', 'expense'),
                 _buildTab('收入', 'income'),
+                _buildTab('转账', 'transfer'),
               ],
             ),
           ),
@@ -383,12 +398,10 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
     final selected = _type == type;
     return Expanded(
       child: GestureDetector(
-        onTap: type == 'expense' || type == 'income'
-            ? () => setState(() {
-                  _type = type;
-                  _category = '其他';
-                })
-            : null,
+        onTap: () => setState(() {
+          _type = type;
+          _category = type == 'transfer' ? '转账' : '其他';
+        }),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
@@ -414,6 +427,9 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
 
   // ─── Category Grid ────────────────────────────────────
   Widget _buildCategoryGrid(Color amountColor) {
+    if (_type == 'transfer') {
+      return _buildTransferPanel();
+    }
     if (_type == 'expense') {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -421,6 +437,120 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       );
     } else {
       return Column(children: _buildIncomeCategoryRows());
+    }
+  }
+
+  // 转账面板：从X账户 → 转入Y账户
+  Widget _buildTransferPanel() {
+    final accounts = Provider.of<AccountingProvider>(context).accounts;
+    final fromName = _account.isEmpty
+        ? (accounts.isNotEmpty ? accounts.first.name : '默认')
+        : _account;
+    final toName = _toAccount.isEmpty ? '请选择转入账户' : _toAccount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildAccountRow(
+            label: '转出账户',
+            value: fromName,
+            icon: Icons.call_made,
+            color: const Color(0xFFEF5350),
+            onTap: () => _pickAccount(context, isFrom: true)),
+        const SizedBox(height: 12),
+        _buildAccountRow(
+            label: '转入账户',
+            value: toName,
+            icon: Icons.call_received,
+            color: const Color(0xFF4CAF50),
+            onTap: () => _pickAccount(context, isFrom: false)),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE8F5E9),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '转账不记入收支统计，只调整两个账户的余额。',
+            style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAccountRow({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey[300]!),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 20),
+            const SizedBox(width: 10),
+            Text(label, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+            const Spacer(),
+            Text(value,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAccount(BuildContext context, {required bool isFrom}) async {
+    final provider = Provider.of<AccountingProvider>(context, listen: false);
+    final accounts = provider.accounts;
+    if (accounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('还没有账户，先去记一笔账创建账户')),
+      );
+      return;
+    }
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(isFrom ? '选择转出账户' : '选择转入账户',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ...accounts.map((a) => ListTile(
+                  leading: const Icon(Icons.account_balance_wallet,
+                      color: Colors.teal),
+                  title: Text(a.name),
+                  trailing: const Icon(Icons.chevron_right,
+                      size: 18, color: Colors.grey),
+                  onTap: () => Navigator.pop(ctx, a.name),
+                )),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) {
+      setState(() {
+        if (isFrom) {
+          _account = selected;
+        } else {
+          _toAccount = selected;
+        }
+      });
     }
   }
 

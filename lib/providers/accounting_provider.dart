@@ -24,6 +24,9 @@ class AccountingProvider extends ChangeNotifier {
   Map<int, double> _monthlyIncome = {};
   Budget? _currentBudget;
   List<AccountModel> _accounts = [];
+  // 分类预算
+  Map<String, double> _categoryBudgets = {};
+  Map<String, double> get categoryBudgets => _categoryBudgets;
   DateTime _selectedDate = DateTime.now();
   String _selectedMonth = DateFormat('yyyy-MM').format(DateTime.now());
 
@@ -321,6 +324,24 @@ class AccountingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> loadCategoryBudgets() async {
+    final list = await _db.getCategoryBudgets(_selectedMonth);
+    _categoryBudgets = {
+      for (final b in list) b['category'] as String: (b['amount'] as num).toDouble(),
+    };
+    notifyListeners();
+  }
+
+  Future<void> setCategoryBudget(String category, double amount) async {
+    await _db.setCategoryBudget(category, amount, _selectedMonth);
+    await loadCategoryBudgets();
+  }
+
+  Future<void> deleteCategoryBudget(String category) async {
+    await _db.deleteCategoryBudget(category, _selectedMonth);
+    await loadCategoryBudgets();
+  }
+
   Future<List<Transaction>> searchTransactions(String keyword) async {
     return await _db.searchTransactions(keyword, bookId: _currentBookId);
   }
@@ -354,10 +375,30 @@ class AccountingProvider extends ChangeNotifier {
         ? tx.copyWith(bookId: _currentBookId)
         : tx;
     await _db.insertTransaction(effective);
-    // 余额联动：收入 +，支出 -
-    final delta = effective.type == 'income' ? effective.amount : -effective.amount;
-    await _db.adjustAccountBalance(effective.account, delta);
+    await _applyBalance(effective);
     await refreshAll();
+  }
+
+  /// 应用一笔交易对余额的影响（支持转账）
+  Future<void> _applyBalance(Transaction tx) async {
+    if (tx.type == 'transfer' && tx.toAccount != null) {
+      await _db.adjustAccountBalance(tx.account, -tx.amount);
+      await _db.adjustAccountBalance(tx.toAccount!, tx.amount);
+    } else {
+      final delta = tx.type == 'income' ? tx.amount : -tx.amount;
+      await _db.adjustAccountBalance(tx.account, delta);
+    }
+  }
+
+  /// 回滚一笔交易对余额的影响
+  Future<void> _revertBalance(Transaction tx) async {
+    if (tx.type == 'transfer' && tx.toAccount != null) {
+      await _db.adjustAccountBalance(tx.account, tx.amount);
+      await _db.adjustAccountBalance(tx.toAccount!, -tx.amount);
+    } else {
+      final delta = tx.type == 'income' ? -tx.amount : tx.amount;
+      await _db.adjustAccountBalance(tx.account, delta);
+    }
   }
 
   Future<void> updateTransaction(Transaction tx) async {
@@ -365,22 +406,19 @@ class AccountingProvider extends ChangeNotifier {
     if (tx.id != null) {
       final old = await _db.getTransactionById(tx.id!);
       if (old != null) {
-        final revert = old.type == 'income' ? -old.amount : old.amount;
-        await _db.adjustAccountBalance(old.account, revert);
+        await _revertBalance(old);
       }
     }
     await _db.updateTransaction(tx);
     // 再应用新值
-    final apply = tx.type == 'income' ? tx.amount : -tx.amount;
-    await _db.adjustAccountBalance(tx.account, apply);
+    await _applyBalance(tx);
     await refreshAll();
   }
 
   Future<void> deleteTransaction(int id) async {
     final old = await _db.getTransactionById(id);
     if (old != null) {
-      final revert = old.type == 'income' ? -old.amount : old.amount;
-      await _db.adjustAccountBalance(old.account, revert);
+      await _revertBalance(old);
     }
     await _db.deleteTransaction(id);
     await refreshAll();
@@ -429,6 +467,7 @@ class AccountingProvider extends ChangeNotifier {
       await loadMonthSummary();
       await loadCategoryExpense();
       await loadBudget();
+      await loadCategoryBudgets();
       await loadTotalCount();
       await loadPayerData();
       await loadAccounts();
