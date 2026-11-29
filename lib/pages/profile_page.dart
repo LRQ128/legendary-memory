@@ -470,8 +470,8 @@ class ProfilePage extends StatelessWidget {
       builder: (bctx) {
         final budgets = provider.categoryBudgets;
         final cats = [
-          ...provider.expenseCategories,
-          ...budgets.keys.where((k) => !provider.expenseCategories.contains(k)),
+          ...AccountingProvider.expenseCategories,
+          ...budgets.keys.where((k) => !AccountingProvider.expenseCategories.contains(k)),
         ];
         return DraggableScrollableSheet(
           initialChildSize: 0.7,
