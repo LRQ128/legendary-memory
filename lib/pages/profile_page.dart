@@ -245,6 +245,18 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
+          // 账本管理
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.menu_book, color: Colors.teal),
+              title: const Text('账本'),
+              subtitle: Text(provider.currentBook?.name ?? '日常账本'),
+              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+              onTap: () => _showBookSwitcher(context),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // Data management
           Card(
             child: Column(
@@ -316,6 +328,72 @@ class ProfilePage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _showBookSwitcher(BuildContext context) async {
+    final provider = context.read<AccountingProvider>();
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('切换账本',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ...provider.books.map((b) => ListTile(
+                  leading: Icon(Icons.menu_book,
+                      color: b.id == provider.currentBookId
+                          ? Colors.teal
+                          : Colors.grey),
+                  title: Text(b.name),
+                  trailing: b.id == provider.currentBookId
+                      ? const Icon(Icons.check, color: Colors.teal)
+                      : null,
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.switchBook(b.id!);
+                  },
+                )),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.add, color: Colors.teal),
+              title: const Text('新建账本'),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final name = await _promptBookName(context);
+                if (name != null && name.isNotEmpty) {
+                  await provider.addBook(name);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _promptBookName(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新建账本'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '账本名称'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('创建')),
+        ],
+      ),
+    );
+    return name;
   }
 
   void _showLogoutDialog(BuildContext context) {

@@ -7,6 +7,7 @@ class Transaction {
   final DateTime date;
   final String account;
   final String payer; // 付款人：瑞泉 / 京京，空字符串表示未指定
+  final int? bookId; // 所属账本
   final DateTime createdAt;
   final List<String> images;
 
@@ -24,6 +25,7 @@ class Transaction {
     required this.date,
     this.account = '默认',
     this.payer = '',
+    this.bookId,
     DateTime? createdAt,
     List<String>? images,
     this.remoteId,
@@ -43,6 +45,7 @@ class Transaction {
         'date': date.toIso8601String(),
         'account': account,
         'payer': payer,
+        'bookId': bookId,
         'createdAt': createdAt.toIso8601String(),
         'images': images.join('|'),
         'remoteId': remoteId,
@@ -62,6 +65,7 @@ class Transaction {
       date: DateTime.parse(map['date']),
       account: map['account'] ?? '默认',
       payer: map['payer'] ?? '',
+      bookId: map['bookId'] as int?,
       createdAt: DateTime.parse(map['createdAt'] ?? map['date']),
       images: (imagesStr != null && imagesStr.isNotEmpty)
           ? imagesStr.split('|').where((s) => s.isNotEmpty).toList()
@@ -85,6 +89,7 @@ class Transaction {
         'date': date.toIso8601String(),
         'account': account,
         'payer': payer,
+        'book_id': bookId,
         'created_at': createdAt.toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -101,6 +106,7 @@ class Transaction {
       date: DateTime.parse(json['date']),
       account: json['account'] ?? '默认',
       payer: json['payer'] ?? '',
+      bookId: (json['book_id'] as num?)?.toInt(),
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'])
           : DateTime.parse(json['date']),
@@ -123,6 +129,7 @@ class Transaction {
     DateTime? date,
     String? account,
     String? payer,
+    int? bookId,
     List<String>? images,
     String? remoteId,
     DateTime? updatedAt,
@@ -137,6 +144,7 @@ class Transaction {
         date: date ?? this.date,
         account: account ?? this.account,
         payer: payer ?? this.payer,
+        bookId: bookId ?? this.bookId,
         createdAt: createdAt,
         images: images ?? this.images,
         remoteId: remoteId ?? this.remoteId,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/transaction.dart';
+import '../models/book.dart';
 import '../models/database.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,52 @@ class AccountingProvider extends ChangeNotifier {
   Map<String, Map<String, double>> _payerSummary = {};
   Map<String, int> _payerCounts = {};
   Map<String, Map<String, double>> _dailyPayerTotals = {};
+
+  // 多账本
+  List<Book> _books = [];
+  Book? _currentBook;
+  int _currentBookId = 1;
+  List<Book> get books => _books;
+  Book? get currentBook => _currentBook;
+  int get currentBookId => _currentBookId;
+
+  Future<void> loadBooks() async {
+    _books = await _db.getBooks();
+    if (_books.isNotEmpty && !_books.any((b) => b.id == _currentBookId)) {
+      _currentBookId = _books.first.id!;
+    }
+    _currentBook = _books.firstWhere((b) => b.id == _currentBookId,
+        orElse: () => _books.isNotEmpty ? _books.first : _books[0]);
+    notifyListeners();
+  }
+
+  Future<void> switchBook(int id) async {
+    if (!_books.any((b) => b.id == id)) return;
+    _currentBookId = id;
+    _currentBook = _books.firstWhere((b) => b.id == id);
+    await refreshAll();
+  }
+
+  Future<int> addBook(String name, {String icon = 'menu_book'}) async {
+    final id = await _db.createBook(name, icon: icon);
+    await loadBooks();
+    return id;
+  }
+
+  Future<void> renameBook(int id, String name) async {
+    await _db.updateBookName(id, name);
+    await loadBooks();
+  }
+
+  Future<void> removeBook(int id) async {
+    await _db.deleteBook(id);
+    if (id == _currentBookId) {
+      await loadBooks();
+      if (_books.isNotEmpty) _currentBookId = _books.first.id!;
+      _currentBook = _books.isNotEmpty ? _books.first : null;
+    }
+    await refreshAll();
+  }
 
   // 分页
   static const int _pageSize = 50;
@@ -146,6 +193,7 @@ class AccountingProvider extends ChangeNotifier {
     _transactions = await _db.getTransactions(
       month: _selectedMonth,
       payer: _payerFilter.isEmpty ? null : _payerFilter,
+      bookId: _currentBookId,
       limit: _pageSize,
       offset: 0,
     );
@@ -159,6 +207,7 @@ class AccountingProvider extends ChangeNotifier {
     final more = await _db.getTransactions(
       month: _selectedMonth,
       payer: _payerFilter.isEmpty ? null : _payerFilter,
+      bookId: _currentBookId,
       limit: _pageSize,
       offset: _transactions.length,
     );
@@ -169,9 +218,9 @@ class AccountingProvider extends ChangeNotifier {
 
   // ── 情侣记账：数据加载与设置 ──
   Future<void> loadPayerData() async {
-    _payerSummary = await _db.getPayerSummary(_selectedMonth);
-    _payerCounts = await _db.getPayerCounts();
-    _dailyPayerTotals = await _db.getDailyPayerTotals(_selectedMonth);
+    _payerSummary = await _db.getPayerSummary(_selectedMonth, bookId: _currentBookId);
+    _payerCounts = await _db.getPayerCounts(bookId: _currentBookId);
+    _dailyPayerTotals = await _db.getDailyPayerTotals(_selectedMonth, bookId: _currentBookId);
     notifyListeners();
   }
 
@@ -212,48 +261,48 @@ class AccountingProvider extends ChangeNotifier {
 
   Future<void> loadCurrentDayTransactions() async {
     _currentDayTransactions =
-        await _db.getTransactionsByDate(_selectedDate);
+        await _db.getTransactionsByDate(_selectedDate, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadMonthSummary() async {
-    _monthSummary = await _db.getMonthSummary(_selectedMonth);
+    _monthSummary = await _db.getMonthSummary(_selectedMonth, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadCategoryExpense() async {
-    _categoryExpense = await _db.getCategoryExpense(_selectedMonth);
+    _categoryExpense = await _db.getCategoryExpense(_selectedMonth, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadCategoryIncome() async {
-    _categoryIncome = await _db.getCategoryIncome(_selectedMonth);
+    _categoryIncome = await _db.getCategoryIncome(_selectedMonth, bookId: _currentBookId);
     notifyListeners();
   }
 
   // Year data loading
   Future<void> loadYearSummary() async {
-    _yearSummary = await _db.getYearSummary(_selectedYear);
+    _yearSummary = await _db.getYearSummary(_selectedYear, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadYearCategoryExpense() async {
-    _yearCategoryExpense = await _db.getYearCategoryExpense(_selectedYear);
+    _yearCategoryExpense = await _db.getYearCategoryExpense(_selectedYear, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadYearCategoryIncome() async {
-    _yearCategoryIncome = await _db.getYearCategoryIncome(_selectedYear);
+    _yearCategoryIncome = await _db.getYearCategoryIncome(_selectedYear, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadMonthlyExpense() async {
-    _monthlyExpense = await _db.getMonthlyExpense(_selectedYear);
+    _monthlyExpense = await _db.getMonthlyExpense(_selectedYear, bookId: _currentBookId);
     notifyListeners();
   }
 
   Future<void> loadMonthlyIncome() async {
-    _monthlyIncome = await _db.getMonthlyIncome(_selectedYear);
+    _monthlyIncome = await _db.getMonthlyIncome(_selectedYear, bookId: _currentBookId);
     notifyListeners();
   }
 
@@ -273,7 +322,7 @@ class AccountingProvider extends ChangeNotifier {
   }
 
   Future<List<Transaction>> searchTransactions(String keyword) async {
-    return await _db.searchTransactions(keyword);
+    return await _db.searchTransactions(keyword, bookId: _currentBookId);
   }
 
   /// 日期区间搜索
@@ -286,11 +335,12 @@ class AccountingProvider extends ChangeNotifier {
       keyword: keyword,
       startDate: startDate,
       endDate: endDate,
+      bookId: _currentBookId,
     );
   }
 
   Future<void> loadTotalCount() async {
-    _totalTransactionCount = await _db.getTransactionCount();
+    _totalTransactionCount = await _db.getTransactionCount(bookId: _currentBookId);
     notifyListeners();
   }
 
@@ -300,10 +350,13 @@ class AccountingProvider extends ChangeNotifier {
   }
 
   Future<void> addTransaction(Transaction tx) async {
-    await _db.insertTransaction(tx);
+    final effective = tx.bookId == null
+        ? tx.copyWith(bookId: _currentBookId)
+        : tx;
+    await _db.insertTransaction(effective);
     // 余额联动：收入 +，支出 -
-    final delta = tx.type == 'income' ? tx.amount : -tx.amount;
-    await _db.adjustAccountBalance(tx.account, delta);
+    final delta = effective.type == 'income' ? effective.amount : -effective.amount;
+    await _db.adjustAccountBalance(effective.account, delta);
     await refreshAll();
   }
 

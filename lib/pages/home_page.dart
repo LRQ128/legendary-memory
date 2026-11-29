@@ -193,6 +193,7 @@ class _HomePageState extends State<HomePage> {
                     controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 80),
                     children: [
+                      _buildBookBar(provider),
                       _buildMonthSummary(provider),
                       _buildPayerFilter(provider),
                       const SizedBox(height: 8),
@@ -289,6 +290,58 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildBookBar(AccountingProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GestureDetector(
+        onTap: () => _showBookQuickSwitch(provider),
+        child: Row(
+          children: [
+            const Icon(Icons.menu_book, size: 16, color: Color(0xFF009688)),
+            const SizedBox(width: 4),
+            Text(provider.currentBook?.name ?? '日常账本',
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF009688))),
+            const Icon(Icons.arrow_drop_down, size: 16, color: Color(0xFF009688)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showBookQuickSwitch(AccountingProvider provider) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('切换账本',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ...provider.books.map((b) => ListTile(
+                  leading: Icon(Icons.menu_book,
+                      color: b.id == provider.currentBookId
+                          ? Colors.teal
+                          : Colors.grey),
+                  title: Text(b.name),
+                  trailing: b.id == provider.currentBookId
+                      ? const Icon(Icons.check, color: Colors.teal)
+                      : null,
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.switchBook(b.id!);
+                  },
+                )),
+          ],
+        ),
       ),
     );
   }

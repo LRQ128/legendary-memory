@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:path/path.dart';
 import 'transaction.dart';
+import 'book.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper _instance = DatabaseHelper._internal();
@@ -19,7 +20,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'daily_accounting.db');
     return await openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -36,6 +37,7 @@ class DatabaseHelper {
         date TEXT NOT NULL,
         account TEXT DEFAULT '默认',
         payer TEXT DEFAULT '',
+        bookId INTEGER DEFAULT 1,
         createdAt TEXT NOT NULL,
         images TEXT DEFAULT '',
         remoteId TEXT DEFAULT NULL,
@@ -71,6 +73,20 @@ class DatabaseHelper {
       'balance': 0.0,
       'type': 'asset',
     });
+
+    // 账本表
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS books(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        icon TEXT DEFAULT 'menu_book',
+        createdAt TEXT NOT NULL,
+        remoteId TEXT DEFAULT NULL,
+        syncStatus INTEGER DEFAULT 0
+      )
+    ''');
+    await db.execute("INSERT INTO books(name, icon, createdAt) VALUES('日常账本', 'menu_book', ?)",
+      [DateTime.now().toIso8601String()]);
 
     // 唯一索引：防止同一条云端数据重复插入
     await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_remoteId ON transactions(remoteId) WHERE remoteId IS NOT NULL AND remoteId != ""');
@@ -211,7 +227,7 @@ class DatabaseHelper {
   }
 
   Future<List<Transaction>> getTransactions(
-      {String? month, String? payer, int? limit, int? offset}) async {
+      {String? month, String? payer, int? bookId, int? limit, int? offset}) async {
     final db = await database;
     final conds = <String>[];
     final args = <String>[];
@@ -222,6 +238,10 @@ class DatabaseHelper {
     if (payer != null && payer.isNotEmpty) {
       conds.add("payer = ?");
       args.add(payer);
+    }
+    if (bookId != null) {
+      conds.add("bookId = ?");
+      args.add(bookId.toString());
     }
     final maps = await db.query(
       'transactions',
@@ -235,10 +255,13 @@ class DatabaseHelper {
   }
 
   /// 按月统计每位付款人的收入/支出
-  Future<Map<String, Map<String, double>>> getPayerSummary(String month) async {
+  Future<Map<String, Map<String, double>>> getPayerSummary(String month,
+      {int? bookId}) async {
     final db = await database;
-    final maps = await db.query('transactions',
-        where: "date LIKE ?", whereArgs: ['$month%']);
+    var where = "date LIKE ?";
+    final args = ['$month%'];
+    if (bookId != null) { where += " AND bookId = ?"; args.add(bookId.toString()); }
+    final maps = await db.query('transactions', where: where, whereArgs: args);
     final result = <String, Map<String, double>>{};
     for (var m in maps) {
       final payer = (m['payer'] as String?) ?? '';
@@ -255,10 +278,14 @@ class DatabaseHelper {
   }
 
   /// 每位付款人的总记账条数
-  Future<Map<String, int>> getPayerCounts() async {
+  Future<Map<String, int>> getPayerCounts({int? bookId}) async {
     final db = await database;
-    final rows = await db.rawQuery(
-        "SELECT payer, COUNT(*) AS c FROM transactions GROUP BY payer");
+    final rows = bookId != null
+        ? await db.rawQuery(
+            "SELECT payer, COUNT(*) AS c FROM transactions WHERE bookId = ? GROUP BY payer",
+            [bookId])
+        : await db.rawQuery(
+            "SELECT payer, COUNT(*) AS c FROM transactions GROUP BY payer");
     final result = <String, int>{};
     for (var r in rows) {
       final payer = (r['payer'] as String?) ?? '';
@@ -269,10 +296,13 @@ class DatabaseHelper {
   }
 
   /// 按天统计每位付款人的当日净额（收入为正、支出为负）
-  Future<Map<String, Map<String, double>>> getDailyPayerTotals(String month) async {
+  Future<Map<String, Map<String, double>>> getDailyPayerTotals(String month,
+      {int? bookId}) async {
     final db = await database;
-    final maps = await db.query('transactions',
-        where: "date LIKE ?", whereArgs: ['$month%']);
+    var where = "date LIKE ?";
+    final args = ['$month%'];
+    if (bookId != null) { where += " AND bookId = ?"; args.add(bookId.toString()); }
+    final maps = await db.query('transactions', where: where, whereArgs: args);
     final result = <String, Map<String, double>>{};
     for (var m in maps) {
       final day = (m['date'] as String).substring(0, 10);
@@ -286,13 +316,17 @@ class DatabaseHelper {
     return result;
   }
 
-  Future<List<Transaction>> getTransactionsByDate(DateTime date) async {
+  Future<List<Transaction>> getTransactionsByDate(DateTime date,
+      {int? bookId}) async {
     final db = await database;
     final dateStr = date.toIso8601String().substring(0, 10);
+    String where = "date LIKE ?";
+    final args = <String>['$dateStr%'];
+    if (bookId != null) { where += " AND bookId = ?"; args.add(bookId.toString()); }
     final maps = await db.query(
       'transactions',
-      where: "date LIKE ?",
-      whereArgs: ['$dateStr%'],
+      where: where,
+      whereArgs: args,
       orderBy: 'createdAt DESC',
     );
     return maps.map((m) => Transaction.fromMap(m)).toList();
@@ -372,10 +406,12 @@ class DatabaseHelper {
     return await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<Map<String, double>> getMonthSummary(String month) async {
+  Future<Map<String, double>> getMonthSummary(String month, {int? bookId}) async {
     final db = await database;
-    final maps = await db.query('transactions',
-        where: "date LIKE ?", whereArgs: ['$month%']);
+    var where = "date LIKE ?";
+    final args = ['$month%'];
+    if (bookId != null) { where += " AND bookId = ?"; args.add(bookId.toString()); }
+    final maps = await db.query('transactions', where: where, whereArgs: args);
     double income = 0.0, expense = 0.0;
     for (var m in maps) {
       if (m['type'] == 'income') income += m['amount'] as double;
@@ -384,9 +420,17 @@ class DatabaseHelper {
     return {'income': income, 'expense': expense, 'balance': income - expense};
   }
 
-  Future<Map<String, double>> getCategoryExpense(String month) async {
+  Future<Map<String, double>> getCategoryExpense(String month, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT category, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'expense' AND bookId = ?
+      GROUP BY category
+      ORDER BY total DESC
+    ''', ['$month%', bookId])
+        : await db.rawQuery('''
       SELECT category, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'expense'
@@ -400,9 +444,17 @@ class DatabaseHelper {
     return result;
   }
 
-  Future<Map<String, double>> getCategoryIncome(String month) async {
+  Future<Map<String, double>> getCategoryIncome(String month, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT category, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'income' AND bookId = ?
+      GROUP BY category
+      ORDER BY total DESC
+    ''', ['$month%', bookId])
+        : await db.rawQuery('''
       SELECT category, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'income'
@@ -417,10 +469,12 @@ class DatabaseHelper {
   }
 
   /// Year summary
-  Future<Map<String, double>> getYearSummary(String year) async {
+  Future<Map<String, double>> getYearSummary(String year, {int? bookId}) async {
     final db = await database;
-    final maps = await db.query('transactions',
-        where: "date LIKE ?", whereArgs: ['$year%']);
+    var where = "date LIKE ?";
+    final args = ['$year%'];
+    if (bookId != null) { where += " AND bookId = ?"; args.add(bookId.toString()); }
+    final maps = await db.query('transactions', where: where, whereArgs: args);
     double income = 0.0, expense = 0.0;
     for (var m in maps) {
       if (m['type'] == 'income') income += m['amount'] as double;
@@ -429,9 +483,17 @@ class DatabaseHelper {
     return {'income': income, 'expense': expense, 'balance': income - expense};
   }
 
-  Future<Map<String, double>> getYearCategoryExpense(String year) async {
+  Future<Map<String, double>> getYearCategoryExpense(String year, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT category, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'expense' AND bookId = ?
+      GROUP BY category
+      ORDER BY total DESC
+    ''', ['$year%', bookId])
+        : await db.rawQuery('''
       SELECT category, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'expense'
@@ -445,9 +507,17 @@ class DatabaseHelper {
     return result;
   }
 
-  Future<Map<String, double>> getYearCategoryIncome(String year) async {
+  Future<Map<String, double>> getYearCategoryIncome(String year, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT category, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'income' AND bookId = ?
+      GROUP BY category
+      ORDER BY total DESC
+    ''', ['$year%', bookId])
+        : await db.rawQuery('''
       SELECT category, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'income'
@@ -462,9 +532,17 @@ class DatabaseHelper {
   }
 
   /// Monthly expense list for year bar chart
-  Future<Map<int, double>> getMonthlyExpense(String year) async {
+  Future<Map<int, double>> getMonthlyExpense(String year, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT substr(date, 6, 2) as month, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'expense' AND bookId = ?
+      GROUP BY month
+      ORDER BY month
+    ''', ['$year%', bookId])
+        : await db.rawQuery('''
       SELECT substr(date, 6, 2) as month, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'expense'
@@ -480,9 +558,17 @@ class DatabaseHelper {
     return result;
   }
 
-  Future<Map<int, double>> getMonthlyIncome(String year) async {
+  Future<Map<int, double>> getMonthlyIncome(String year, {int? bookId}) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = bookId != null
+        ? await db.rawQuery('''
+      SELECT substr(date, 6, 2) as month, SUM(amount) as total
+      FROM transactions
+      WHERE date LIKE ? AND type = 'income' AND bookId = ?
+      GROUP BY month
+      ORDER BY month
+    ''', ['$year%', bookId])
+        : await db.rawQuery('''
       SELECT substr(date, 6, 2) as month, SUM(amount) as total
       FROM transactions
       WHERE date LIKE ? AND type = 'income'
@@ -498,11 +584,14 @@ class DatabaseHelper {
     return result;
   }
 
-  Future<List<Transaction>> searchTransactions(String keyword) async {
+  Future<List<Transaction>> searchTransactions(String keyword, {int? bookId}) async {
     final db = await database;
+    String where = 'category LIKE ? OR note LIKE ?';
+    final args = <String>['%$keyword%', '%$keyword%'];
+    if (bookId != null) { where += ' AND bookId = ?'; args.add(bookId.toString()); }
     final maps = await db.query('transactions',
-        where: 'category LIKE ? OR note LIKE ?',
-        whereArgs: ['%$keyword%', '%$keyword%'],
+        where: where,
+        whereArgs: args,
         orderBy: 'date DESC');
     return maps.map((m) => Transaction.fromMap(m)).toList();
   }
@@ -513,10 +602,15 @@ class DatabaseHelper {
     String keyword = '',
     DateTime? startDate,
     DateTime? endDate,
+    int? bookId,
   }) async {
     final db = await database;
     final conditions = <String>[];
     final args = <String>[];
+    if (bookId != null) {
+      conditions.add('bookId = ?');
+      args.add(bookId.toString());
+    }
 
     if (keyword.isNotEmpty) {
       conditions.add('(category LIKE ? OR note LIKE ?)');
@@ -545,15 +639,19 @@ class DatabaseHelper {
     return maps.map((m) => Transaction.fromMap(m)).toList();
   }
 
-  Future<int> getTransactionCount() async {
+  Future<int> getTransactionCount({int? bookId}) async {
     final db = await database;
-    final result = await db.rawQuery('SELECT COUNT(*) as cnt FROM transactions');
+    final result = bookId != null
+        ? await db.rawQuery('SELECT COUNT(*) as cnt FROM transactions WHERE bookId = ?', [bookId])
+        : await db.rawQuery('SELECT COUNT(*) as cnt FROM transactions');
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
-  Future<List<Transaction>> getAllTransactionsWithoutLimit() async {
+  Future<List<Transaction>> getAllTransactionsWithoutLimit({int? bookId}) async {
     final db = await database;
-    final maps = await db.query('transactions', orderBy: 'date DESC, createdAt DESC');
+    final maps = bookId != null
+        ? await db.query('transactions', where: 'bookId = ?', whereArgs: [bookId], orderBy: 'date DESC, createdAt DESC')
+        : await db.query('transactions', orderBy: 'date DESC, createdAt DESC');
     return maps.map((m) => Transaction.fromMap(m)).toList();
   }
 
@@ -584,6 +682,34 @@ class DatabaseHelper {
   }
 
   // === Account CRUD ===
+  // === Book CRUD（多账本）===
+  Future<List<Book>> getBooks() async {
+    final db = await database;
+    final maps = await db.query('books', orderBy: 'id ASC');
+    return maps.map((m) => Book.fromMap(m)).toList();
+  }
+
+  Future<int> createBook(String name, {String icon = 'menu_book'}) async {
+    final db = await database;
+    return await db.insert('books', {
+      'name': name,
+      'icon': icon,
+      'createdAt': DateTime.now().toIso8601String(),
+      'syncStatus': 0,
+    });
+  }
+
+  Future<void> updateBookName(int id, String name) async {
+    final db = await database;
+    await db.update('books', {'name': name}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> deleteBook(int id) async {
+    final db = await database;
+    await db.delete('transactions', where: 'bookId = ?', whereArgs: [id]);
+    await db.delete('books', where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<List<AccountModel>> getAccounts() async {
     final db = await database;
     final maps = await db.query('accounts');
@@ -593,7 +719,7 @@ class DatabaseHelper {
   // === 同步相关 ===
 
   /// 获取未同步或待上传的交易
-  Future<List<Transaction>> getUnsyncedTransactions() async {
+  Future<List<Transaction>> getUnsyncedTransactions({int? bookId}) async {
     final db = await database;
     final maps = await db.query('transactions',
         where: 'syncStatus IS NULL OR syncStatus < 1',
