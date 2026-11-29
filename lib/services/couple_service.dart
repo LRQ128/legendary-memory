@@ -27,14 +27,20 @@ class CoupleService extends ChangeNotifier {
   bool get isBound => _couple != null && _couple!['partner_id'] != null;
 
   /// 伴侣的 user_id（未绑定为 null）
-  String? get partnerId => _couple?['partner_id'] as String?;
+  String? get partnerId {
+    final c = _couple;
+    if (c == null) return null;
+    return c['partner_id'] as String?;
+  }
 
   /// 伴侣邮箱/昵称展示
   String? get partnerLabel {
     final p = partnerId;
     if (p == null) return null;
-    final isOwner = _couple?['owner_id'] == _userId;
-    final email = isOwner ? _couple?['partner_email'] : _couple?['owner_email'];
+    final c = _couple;
+    if (c == null) return null;
+    final isOwner = c['owner_id'] == _userId;
+    final email = isOwner ? c['partner_email'] : c['owner_email'];
     return (email as String?)?.split('@').first;
   }
 
