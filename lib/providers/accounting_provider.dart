@@ -35,6 +35,11 @@ class AccountingProvider extends ChangeNotifier {
   Map<String, int> _payerCounts = {};
   Map<String, Map<String, double>> _dailyPayerTotals = {};
 
+  // 分页
+  static const int _pageSize = 50;
+  bool _hasMore = true;
+  bool get hasMore => _hasMore;
+
   List<String> get payerNames => _payerNames;
   String get payerFilter => _payerFilter;
   String get currentIdentity => _currentIdentity;
@@ -141,7 +146,24 @@ class AccountingProvider extends ChangeNotifier {
     _transactions = await _db.getTransactions(
       month: _selectedMonth,
       payer: _payerFilter.isEmpty ? null : _payerFilter,
+      limit: _pageSize,
+      offset: 0,
     );
+    _hasMore = _transactions.length == _pageSize;
+    notifyListeners();
+  }
+
+  /// 加载更多（上拉分页）
+  Future<void> loadMoreTransactions() async {
+    if (!_hasMore) return;
+    final more = await _db.getTransactions(
+      month: _selectedMonth,
+      payer: _payerFilter.isEmpty ? null : _payerFilter,
+      limit: _pageSize,
+      offset: _transactions.length,
+    );
+    _transactions.addAll(more);
+    _hasMore = more.length == _pageSize;
     notifyListeners();
   }
 
@@ -278,18 +300,35 @@ class AccountingProvider extends ChangeNotifier {
   }
 
   Future<void> addTransaction(Transaction tx) async {
-    final id = await _db.insertTransaction(tx);
-    print('[DEBUG] TX saved with id=$id');
+    await _db.insertTransaction(tx);
+    // 余额联动：收入 +，支出 -
+    final delta = tx.type == 'income' ? tx.amount : -tx.amount;
+    await _db.adjustAccountBalance(tx.account, delta);
     await refreshAll();
-    print('[DEBUG] TX refreshAll done, count=${_transactions.length}');
   }
 
   Future<void> updateTransaction(Transaction tx) async {
+    // 先回滚旧记录对余额的影响
+    if (tx.id != null) {
+      final old = await _db.getTransactionById(tx.id!);
+      if (old != null) {
+        final revert = old.type == 'income' ? -old.amount : old.amount;
+        await _db.adjustAccountBalance(old.account, revert);
+      }
+    }
     await _db.updateTransaction(tx);
+    // 再应用新值
+    final apply = tx.type == 'income' ? tx.amount : -tx.amount;
+    await _db.adjustAccountBalance(tx.account, apply);
     await refreshAll();
   }
 
   Future<void> deleteTransaction(int id) async {
+    final old = await _db.getTransactionById(id);
+    if (old != null) {
+      final revert = old.type == 'income' ? -old.amount : old.amount;
+      await _db.adjustAccountBalance(old.account, revert);
+    }
     await _db.deleteTransaction(id);
     await refreshAll();
   }

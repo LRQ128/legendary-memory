@@ -248,6 +248,9 @@ class SyncService extends ChangeNotifier {
       // 6. 同步分类
       await _syncCategories();
 
+      // 7. 按全部交易重算账户余额（换设备后重建余额）
+      await _db.recalculateBalances();
+
       _lastSyncTime = DateTime.now().toIso8601String();
       _status = SyncStatus.idle;
       notifyListeners();
@@ -299,6 +302,9 @@ class SyncService extends ChangeNotifier {
 
       // 6. 同步分类
       await _syncCategories();
+
+      // 7. 按全部交易重算账户余额（换设备后重建余额）
+      await _db.recalculateBalances();
 
       _lastSyncTime = DateTime.now().toIso8601String();
       _status = SyncStatus.idle;

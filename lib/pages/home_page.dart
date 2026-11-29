@@ -15,6 +15,26 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   bool _isSelecting = false;
   final Set<int> _selectedIds = {};
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(() {
+      if (!_scrollController.hasClients) return;
+      if (_scrollController.position.pixels >=
+          _scrollController.position.maxScrollExtent - 300) {
+        Provider.of<AccountingProvider>(context, listen: false)
+            .loadMoreTransactions();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _toggleSelectMode() {
     setState(() {
@@ -170,6 +190,7 @@ class _HomePageState extends State<HomePage> {
               : RefreshIndicator(
                   onRefresh: () => provider.refreshAll(),
                   child: ListView(
+                    controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 80),
                     children: [
                       _buildMonthSummary(provider),
@@ -183,6 +204,17 @@ class _HomePageState extends State<HomePage> {
                             dailyTotals: provider.dailyPayerTotals),
                         ...dateGroups[dateKey]!.map((tx) => _buildTransactionItem(context, provider, tx)),
                       ],
+                      if (provider.hasMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

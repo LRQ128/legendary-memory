@@ -210,7 +210,8 @@ class DatabaseHelper {
     return await db.insert('transactions', tx.toMap());
   }
 
-  Future<List<Transaction>> getTransactions({String? month, String? payer}) async {
+  Future<List<Transaction>> getTransactions(
+      {String? month, String? payer, int? limit, int? offset}) async {
     final db = await database;
     final conds = <String>[];
     final args = <String>[];
@@ -227,6 +228,8 @@ class DatabaseHelper {
       where: conds.isEmpty ? null : conds.join(' AND '),
       whereArgs: args.isEmpty ? null : args,
       orderBy: 'date DESC',
+      limit: limit,
+      offset: offset,
     );
     return maps.map((m) => Transaction.fromMap(m)).toList();
   }
@@ -293,6 +296,55 @@ class DatabaseHelper {
       orderBy: 'createdAt DESC',
     );
     return maps.map((m) => Transaction.fromMap(m)).toList();
+  }
+
+  /// 按本地 ID 查单条交易
+  Future<Transaction?> getTransactionById(int id) async {
+    final db = await database;
+    final maps = await db.query('transactions',
+        where: 'id = ?', whereArgs: [id], limit: 1);
+    if (maps.isEmpty) return null;
+    return Transaction.fromMap(maps.first);
+  }
+
+  /// 调整账户余额（delta 正负均可）
+  /// 按全部交易重算所有账户余额（用于同步后重建）
+  Future<void> recalculateBalances() async {
+    final db = await database;
+    final accounts = await db.query('accounts');
+    for (final a in accounts) {
+      final name = a['name'] as String;
+      final rows = await db.rawQuery(
+          'SELECT type, amount FROM transactions WHERE account = ?', [name]);
+      double bal = 0;
+      for (final r in rows) {
+        final amt = (r['amount'] as num).toDouble();
+        bal += r['type'] == 'income' ? amt : -amt;
+      }
+      await db.update('accounts', {'balance': bal},
+          where: 'name = ?', whereArgs: [name]);
+    }
+  }
+
+  Future<void> adjustAccountBalance(String accountName, double delta) async {
+    if (delta == 0) return;
+    final db = await database;
+    final name = accountName.isEmpty ? '默认' : accountName;
+    final rows = await db.query('accounts',
+        columns: ['id'], where: 'name = ?', whereArgs: [name], limit: 1);
+    if (rows.isEmpty) {
+      // 账户不存在则创建
+      await db.insert('accounts', {
+        'name': name,
+        'icon': 'wallet',
+        'balance': delta,
+        'type': 'asset',
+      });
+    } else {
+      await db.rawUpdate(
+          'UPDATE accounts SET balance = balance + ? WHERE name = ?',
+          [delta, name]);
+    }
   }
 
   Future<int> updateTransaction(Transaction tx) async {
