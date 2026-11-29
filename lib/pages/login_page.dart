@@ -56,6 +56,40 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> _forgotPassword() async {
+    final ctrl = TextEditingController(text: _emailController.text.trim());
+    final email = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重置密码'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: '注册邮箱',
+            hintText: '输入邮箱后到邮件里点链接重置',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('发送')),
+        ],
+      ),
+    );
+    if (email == null || email.isEmpty) return;
+    if (!mounted) return;
+    final auth = context.read<AuthService>();
+    final ok = await auth.sendPasswordReset(email);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok ? '重置邮件已发送，请查收邮箱' : (auth.error ?? '发送失败')),
+      backgroundColor: ok ? Colors.green : Colors.red.shade400,
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
@@ -176,6 +210,13 @@ class _LoginPageState extends State<LoginPage> {
                       style: TextStyle(color: Colors.grey.shade600),
                     ),
                   ),
+                  if (_isLogin)
+                    TextButton(
+                      onPressed: _forgotPassword,
+                      child: Text('忘记密码？',
+                          style: TextStyle(
+                              color: Colors.grey.shade500, fontSize: 13)),
+                    ),
                 ],
               ),
             ),

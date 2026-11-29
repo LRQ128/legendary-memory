@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'providers/accounting_provider.dart';
 import 'services/auth_service.dart';
 import 'services/sync_service.dart';
+import 'services/couple_service.dart';
 import 'theme/app_theme.dart';
 import 'pages/home_page.dart';
 import 'pages/calendar_page.dart';
@@ -27,6 +28,7 @@ class MyApp extends StatelessWidget {
 
   final AuthService _authService = AuthService(AppConfig.supabaseUrl, AppConfig.supabaseAnonKey);
   final SyncService _syncService = SyncService(AppConfig.supabaseUrl, AppConfig.supabaseAnonKey);
+  final CoupleService _coupleService = CoupleService(AppConfig.supabaseUrl, AppConfig.supabaseAnonKey);
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AccountingProvider()..loadBooks()..loadCoupleSettings()..refreshAll()),
         ChangeNotifierProvider.value(value: _authService),
         ChangeNotifierProvider.value(value: _syncService),
+        ChangeNotifierProvider.value(value: _coupleService),
       ],
       child: MaterialApp(
         title: 'L&W',
@@ -104,6 +107,15 @@ class _AuthGateState extends State<AuthGate> {
       sync.setAuth(auth.userId!, auth.accessToken!);
       sync.initialSync();
       sync.startAutoSync();
+
+      final couple = context.read<CoupleService>();
+      couple.setAuth(auth.userId!, auth.accessToken!, auth.email);
+      couple.loadCouple().then((_) {
+        if (couple.partnerId != null) {
+          sync.setPartnerId(couple.partnerId);
+          sync.initialSync();
+        }
+      });
     }
   }
 
@@ -154,6 +166,15 @@ class _MainScreenState extends State<MainScreen> {
         sync.setAuth(auth.userId!, auth.accessToken!);
         sync.initialSync();
         sync.startAutoSync();
+
+        final couple = context.read<CoupleService>();
+        couple.setAuth(auth.userId!, auth.accessToken!, auth.email);
+        couple.loadCouple().then((_) {
+          if (couple.partnerId != null) {
+            sync.setPartnerId(couple.partnerId);
+            sync.initialSync();
+          }
+        });
       }
     }
   }

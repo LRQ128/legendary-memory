@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/accounting_provider.dart';
 import '../services/auth_service.dart';
 import '../services/sync_service.dart';
+import '../services/couple_service.dart';
 import '../theme/app_theme.dart';
 import 'import_export_page.dart';
 
@@ -15,6 +16,7 @@ class ProfilePage extends StatelessWidget {
     final count = provider.totalTransactionCount;
     final auth = context.watch<AuthService>();
     final sync = context.watch<SyncService>();
+    final couple = context.watch<CoupleService>();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -257,6 +259,20 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
+          // 情侣同步
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.favorite, color: Colors.pink),
+              title: const Text('情侣同步'),
+              subtitle: Text(couple.isBound
+                  ? '已和 ${couple.partnerLabel ?? '伴侣'} 同步记账'
+                  : '两个账号绑定，记账自动同步'),
+              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+              onTap: () => _showCouplePanel(context),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // 还款提醒
           Card(
             child: ListTile(
@@ -349,6 +365,182 @@ class ProfilePage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _showCouplePanel(BuildContext context) async {
+    final couple = context.read<CoupleService>();
+    final sync = context.read<SyncService>();
+    final provider = context.read<AccountingProvider>();
+    await couple.loadCouple();
+    if (!context.mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.favorite, color: Colors.pink),
+                  SizedBox(width: 8),
+                  Text('情侣同步记账',
+                      style: TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '两个账号绑定后，各自的记账会自动同步到对方手机。',
+                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 20),
+              if (couple.isBound) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFCE4EC),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle, color: Colors.pink),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '已和 ${couple.partnerLabel ?? '伴侣'} 绑定',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 15),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  onPressed: () async {
+                    final ok = await couple.unbind();
+                    if (!ctx.mounted) return;
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(ok ? '已解除绑定' : (couple.error ?? '解除失败')),
+                    ));
+                  },
+                  child: const Text('解除绑定'),
+                ),
+              ] else ...[
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final code = await couple.createInvite();
+                    if (!ctx.mounted) return;
+                    if (code == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(couple.error ?? '生成失败'),
+                        backgroundColor: Colors.red.shade400,
+                      ));
+                      return;
+                    }
+                    Navigator.pop(ctx);
+                    _showInviteCode(context, code);
+                  },
+                  icon: const Icon(Icons.card_giftcard),
+                  label: const Text('生成邀请码（我邀请对方）'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await _showJoinDialog(context, couple, sync, provider);
+                  },
+                  icon: const Icon(Icons.login),
+                  label: const Text('我有邀请码（加入对方）'),
+                ),
+              ],
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showInviteCode(BuildContext context, String code) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('邀请码'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              code,
+              style: const TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 6,
+                  color: Colors.pink),
+            ),
+            const SizedBox(height: 10),
+            Text('把邀请码发给对方，让对方在「情侣同步 → 我有邀请码」里输入',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showJoinDialog(BuildContext context, CoupleService couple,
+      SyncService sync, AccountingProvider provider) async {
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('输入邀请码'),
+        content: TextField(
+          controller: ctrl,
+          textCapitalization: TextCapitalization.characters,
+          maxLength: 6,
+          decoration: const InputDecoration(
+            hintText: '6位邀请码',
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('绑定')),
+        ],
+      ),
+    );
+    if (code == null || code.isEmpty) return;
+    final ok = await couple.join(code);
+    if (!context.mounted) return;
+    if (ok) {
+      sync.setPartnerId(couple.partnerId);
+      await sync.initialSync();
+      await provider.refreshAll();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('绑定成功，双方账单已开始同步'),
+        backgroundColor: Colors.green,
+      ));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(couple.error ?? '绑定失败'),
+        backgroundColor: Colors.red.shade400,
+      ));
+    }
   }
 
   Future<void> _showRepayments(BuildContext context) async {
@@ -671,7 +863,9 @@ class ProfilePage extends StatelessWidget {
               Navigator.pop(ctx);
               final sync = context.read<SyncService>();
               sync.stopAutoSync();
+              sync.setPartnerId(null);
               sync.clearAuth();
+              context.read<CoupleService>().setAuth('', '', null);
               final auth = context.read<AuthService>();
               await auth.logout();
             },

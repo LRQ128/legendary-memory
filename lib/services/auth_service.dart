@@ -17,6 +17,8 @@ class AuthService extends ChangeNotifier {
   String? _accessToken;
   String? _refreshToken;
   String? _error;
+  bool _pendingEmailConfirm = false;
+  String? _pendingEmail;
   Timer? _refreshTimer;
 
   static const _tokenKey = 'auth_access_token';
@@ -35,6 +37,8 @@ class AuthService extends ChangeNotifier {
   String? get email => _user?['email'];
   String? get accessToken => _accessToken;
   bool get isLoggedIn => _status == AuthStatus.authenticated;
+  bool get pendingEmailConfirm => _pendingEmailConfirm;
+  String? get pendingEmail => _pendingEmail;
 
   Map<String, String> get _headers => {
         'apikey': _anonKey,
@@ -194,6 +198,7 @@ class AuthService extends ChangeNotifier {
         _user = data['user'];
         _accessToken = data['access_token'];
         _refreshToken = data['refresh_token'];
+        _pendingEmailConfirm = false;
         _status = AuthStatus.authenticated;
         await _saveSession();
         _scheduleTokenRefresh();
@@ -240,6 +245,18 @@ class AuthService extends ChangeNotifier {
         _user = data['user'];
         _accessToken = data['access_token'];
         _refreshToken = data['refresh_token'];
+
+        // Supabase 开启邮箱验证时，signup 只返回 user，不返回 session
+        if (_accessToken == null || _accessToken!.isEmpty) {
+          _pendingEmailConfirm = true;
+          _pendingEmail = data['user']?['email'] ?? _pendingEmail;
+          _status = AuthStatus.unauthenticated;
+          _error = '注册成功，验证邮件已发送，请先到邮箱点击验证链接再登录';
+          notifyListeners();
+          return false;
+        }
+
+        _pendingEmailConfirm = false;
         _status = AuthStatus.authenticated;
         await _saveSession();
         _scheduleTokenRefresh();
@@ -260,6 +277,31 @@ class AuthService extends ChangeNotifier {
       return false;
     } catch (e) {
       _status = AuthStatus.unauthenticated;
+      _error = '网络连接失败，请检查网络';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// 发送重置密码邮件
+  Future<bool> sendPasswordReset(String email) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_supabaseUrl/auth/v1/recover'),
+            headers: _headers,
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        _error = null;
+        notifyListeners();
+        return true;
+      }
+      _error = '发送失败，请检查邮箱是否正确';
+      notifyListeners();
+      return false;
+    } catch (_) {
       _error = '网络连接失败，请检查网络';
       notifyListeners();
       return false;
@@ -299,6 +341,12 @@ class AuthService extends ChangeNotifier {
     }
     if (m.contains('invalid login credentials')) {
       return '邮箱或密码错误';
+    }
+    if (m.contains('email not confirmed')) {
+      return '邮箱还没验证，请先到邮箱点验证链接';
+    }
+    if (m.contains('rate limit') || m.contains('too many')) {
+      return '操作太频繁，请稍后再试';
     }
     return msg.isNotEmpty ? msg : '操作失败，请重试';
   }

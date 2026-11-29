@@ -20,6 +20,7 @@ class SyncService extends ChangeNotifier {
   Timer? _pollTimer;
   String? _accessToken;
   String? _userId;
+  String? _partnerId; // 情侣绑定后对方的 user_id
   bool _initialSyncDone = false;
 
   SyncService(this._supabaseUrl, this._anonKey);
@@ -29,6 +30,13 @@ class SyncService extends ChangeNotifier {
   String? get error => _error;
 
   /// 设置认证信息
+  /// 设置情侣伴侣 ID（绑定后调用，同步时一并拉取对方数据）
+  void setPartnerId(String? partnerId) {
+    if (_partnerId == partnerId) return;
+    _partnerId = partnerId;
+    _initialSyncDone = false; // 允许重新全量同步以拉取对方历史数据
+  }
+
   void setAuth(String userId, String token) {
     _userId = userId;
     _accessToken = token;
@@ -325,7 +333,8 @@ class SyncService extends ChangeNotifier {
       final response = await http
           .get(
             Uri.parse('$_supabaseUrl/rest/v1/transactions'
-                '?user_id=eq.$_userId&order=updated_at.desc'),
+                '?user_id=in.($_userId${_partnerId != null ? ',$_partnerId' : ''})'
+                '&order=updated_at.desc'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 15));
