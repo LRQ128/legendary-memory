@@ -18,6 +18,7 @@ class _StatsPageState extends State<StatsPage> {
 
   DateTime _monthDate = DateTime.now();
   int _year = DateTime.now().year;
+  Map<String, double> _prevSummary = {}; // 上期（上月/上年）对比数据
 
   @override
   void initState() {
@@ -25,7 +26,7 @@ class _StatsPageState extends State<StatsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshData());
   }
 
-  void _refreshData() {
+  Future<void> _refreshData() async {
     final provider = Provider.of<AccountingProvider>(context, listen: false);
     provider.setSelectedMonth(DateFormat('yyyy-MM').format(_monthDate));
     provider.setSelectedYear(_year.toString());
@@ -34,6 +35,18 @@ class _StatsPageState extends State<StatsPage> {
     provider.loadCategoryExpense();
     provider.loadCategoryIncome();
     provider.loadAllYearData();
+    // 上期对比数据
+    if (_isYearMode) {
+      _prevSummary = await provider.database.getYearSummary(
+          (_year - 1).toString(),
+          bookId: provider.currentBookId);
+    } else {
+      final prevMonth = DateFormat('yyyy-MM')
+          .format(DateTime(_monthDate.year, _monthDate.month - 1));
+      _prevSummary = await provider.database.getMonthSummary(prevMonth,
+          bookId: provider.currentBookId);
+    }
+    if (mounted) setState(() {});
   }
 
   void _prevMonth() {
@@ -214,11 +227,15 @@ class _StatsPageState extends State<StatsPage> {
   // ─── Summary Cards ──────────────────────
 
   Widget _buildSummaryCards(double income, double expense, double balance, AccountingProvider provider) {
+    final prevExpense = _prevSummary['expense'];
+    final prevIncome = _prevSummary['income'];
     return Row(
       children: [
-        _buildCard('${_isYearMode ? "年" : "月"}支出', expense, const Color(0xFFEF5350)),
+        _buildCard('${_isYearMode ? "年" : "月"}支出', expense, const Color(0xFFEF5350),
+            prev: prevExpense),
         const SizedBox(width: 10),
-        _buildCard('${_isYearMode ? "年" : "月"}收入', income, const Color(0xFF4CAF50)),
+        _buildCard('${_isYearMode ? "年" : "月"}收入', income, const Color(0xFF4CAF50),
+            prev: prevIncome),
         const SizedBox(width: 10),
         _buildCard('${_isYearMode ? "年" : "月"}结余', balance,
             balance >= 0 ? const Color(0xFF009688) : const Color(0xFFEF5350)),
@@ -226,7 +243,8 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  Widget _buildCard(String label, double amount, Color color) {
+  /// _buildCard 支持环比显示
+  Widget _buildCard(String label, double amount, Color color, {double? prev}) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
@@ -242,9 +260,32 @@ class _StatsPageState extends State<StatsPage> {
             Text('¥${amount.toStringAsFixed(0)}',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
                 overflow: TextOverflow.ellipsis),
+            if (prev != null && prev > 0) ...[
+              const SizedBox(height: 3),
+              _buildChangeChip(amount, prev),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildChangeChip(double current, double prev) {
+    final pct = ((current - prev) / prev) * 100;
+    final up = pct > 0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(up ? Icons.arrow_upward : Icons.arrow_downward,
+            size: 11, color: up ? const Color(0xFFEF5350) : const Color(0xFF4CAF50)),
+        const SizedBox(width: 2),
+        Text(
+          '${pct.abs().toStringAsFixed(1)}%',
+          style: TextStyle(
+              fontSize: 10,
+              color: up ? const Color(0xFFEF5350) : const Color(0xFF4CAF50)),
+        ),
+      ],
     );
   }
 
