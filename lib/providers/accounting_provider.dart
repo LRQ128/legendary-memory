@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/transaction.dart';
 import '../models/database.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AccountingProvider extends ChangeNotifier {
   final DatabaseHelper _db = DatabaseHelper();
@@ -24,6 +25,23 @@ class AccountingProvider extends ChangeNotifier {
   List<AccountModel> _accounts = [];
   DateTime _selectedDate = DateTime.now();
   String _selectedMonth = DateFormat('yyyy-MM').format(DateTime.now());
+
+  // ── 情侣记账 ──
+  List<String> _payerNames = ['瑞泉', '京京'];
+  String _payerFilter = ''; // '' = 全部
+  String _currentIdentity = '瑞泉';
+  bool _coupleMode = false;
+  Map<String, Map<String, double>> _payerSummary = {};
+  Map<String, int> _payerCounts = {};
+  Map<String, Map<String, double>> _dailyPayerTotals = {};
+
+  List<String> get payerNames => _payerNames;
+  String get payerFilter => _payerFilter;
+  String get currentIdentity => _currentIdentity;
+  bool get coupleMode => _coupleMode;
+  Map<String, Map<String, double>> get payerSummary => _payerSummary;
+  Map<String, int> get payerCounts => _payerCounts;
+  Map<String, Map<String, double>> get dailyPayerTotals => _dailyPayerTotals;
 
   List<Transaction> get transactions => _transactions;
   List<Transaction> get currentDayTransactions => _currentDayTransactions;
@@ -120,7 +138,53 @@ class AccountingProvider extends ChangeNotifier {
   }
 
   Future<void> loadTransactions() async {
-    _transactions = await _db.getTransactions(month: _selectedMonth);
+    _transactions = await _db.getTransactions(
+      month: _selectedMonth,
+      payer: _payerFilter.isEmpty ? null : _payerFilter,
+    );
+    notifyListeners();
+  }
+
+  // ── 情侣记账：数据加载与设置 ──
+  Future<void> loadPayerData() async {
+    _payerSummary = await _db.getPayerSummary(_selectedMonth);
+    _payerCounts = await _db.getPayerCounts();
+    _dailyPayerTotals = await _db.getDailyPayerTotals(_selectedMonth);
+    notifyListeners();
+  }
+
+  Future<void> setPayerFilter(String payer) async {
+    _payerFilter = payer;
+    await loadTransactions();
+  }
+
+  Future<void> setCurrentIdentity(String name) async {
+    _currentIdentity = name;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('currentIdentity', name);
+    notifyListeners();
+  }
+
+  Future<void> setCoupleMode(bool enabled) async {
+    _coupleMode = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('coupleMode', enabled);
+    notifyListeners();
+  }
+
+  Future<void> setPayerNames(List<String> names) async {
+    _payerNames = names;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('payerNames', names);
+    notifyListeners();
+  }
+
+  Future<void> loadCoupleSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('payerNames');
+    if (saved != null && saved.length >= 2) _payerNames = saved;
+    _coupleMode = prefs.getBool('coupleMode') ?? false;
+    _currentIdentity = prefs.getString('currentIdentity') ?? _payerNames.first;
     notifyListeners();
   }
 
@@ -274,6 +338,7 @@ class AccountingProvider extends ChangeNotifier {
       await loadCategoryExpense();
       await loadBudget();
       await loadTotalCount();
+      await loadPayerData();
       await loadAccounts();
     } catch (e) {
       print('[DEBUG] refreshAll error: $e');

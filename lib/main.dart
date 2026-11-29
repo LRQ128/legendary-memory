@@ -32,7 +32,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AccountingProvider()..refreshAll()),
+        ChangeNotifierProvider(create: (_) => AccountingProvider()..loadCoupleSettings()..refreshAll()),
         ChangeNotifierProvider.value(value: _authService),
         ChangeNotifierProvider.value(value: _syncService),
       ],

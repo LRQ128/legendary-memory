@@ -104,10 +104,17 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _buildTrailing(Transaction tx) {
+  Widget _buildTrailing(Transaction tx, AccountingProvider provider) {
+    final showPayer = provider.coupleMode && tx.payer.isNotEmpty;
+    final isFirst = tx.payer == provider.payerNames.first;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (showPayer) ...[
+          Icon(isFirst ? Icons.person : Icons.favorite,
+              size: 14, color: isFirst ? Colors.blue : Colors.pink),
+          const SizedBox(width: 3),
+        ],
         _buildSyncIcon(tx.syncStatus),
         const SizedBox(width: 4),
         Text(
@@ -166,11 +173,14 @@ class _HomePageState extends State<HomePage> {
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 80),
                     children: [
                       _buildMonthSummary(provider),
+                      _buildPayerFilter(provider),
                       const SizedBox(height: 8),
                       _buildAddButton(),
                       const SizedBox(height: 8),
                       for (final dateKey in sortedDates) ...[
-                        _buildDateHeader(dateKey, dateGroups[dateKey]!, todayStr),
+                        _buildDateHeader(dateKey, dateGroups[dateKey]!, todayStr,
+                            couple: provider.coupleMode,
+                            dailyTotals: provider.dailyPayerTotals),
                         ...dateGroups[dateKey]!.map((tx) => _buildTransactionItem(context, provider, tx)),
                       ],
                     ],
@@ -181,7 +191,123 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildMiniRow(String label, double amount, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          Text('¥${amount.toStringAsFixed(2)}',
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
+    );
+  }
+
+  /// 情侣模式下的筛选栏：全部 / 瑞泉 / 京京
+  Widget _buildPayerFilter(AccountingProvider provider) {
+    if (!provider.coupleMode) return const SizedBox.shrink();
+    final items = <String>['', ...provider.payerNames];
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: items.map((p) {
+          final selected = provider.payerFilter == p;
+          final label = p.isEmpty ? '全部' : p;
+          final isFirst = p == provider.payerNames.first;
+          final selColor = p.isEmpty
+              ? Colors.grey.shade700
+              : (isFirst ? Colors.blue : Colors.pink);
+          final selBg = p.isEmpty
+              ? Colors.grey.shade200
+              : (isFirst ? const Color(0xFFE3F2FD) : const Color(0xFFFCE4EC));
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GestureDetector(
+              onTap: () => provider.setPayerFilter(p),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: selected ? selBg : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: selected ? selColor : Colors.grey.shade300),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (p.isNotEmpty)
+                      Icon(isFirst ? Icons.person : Icons.favorite,
+                          size: 14, color: selColor),
+                    if (p.isNotEmpty) const SizedBox(width: 4),
+                    Text(label,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.normal,
+                            color: selected
+                                ? selColor
+                                : Colors.grey.shade700)),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildMonthSummary(AccountingProvider provider) {
+    if (provider.coupleMode) {
+      return Row(
+        children: List.generate(provider.payerNames.length, (i) {
+          final name = provider.payerNames[i];
+          final s = provider.payerSummary[name] ??
+              const {'income': 0.0, 'expense': 0.0};
+          final inc = s['income'] ?? 0.0;
+          final exp = s['expense'] ?? 0.0;
+          final isFirst = i == 0;
+          final fg = isFirst ? Colors.blue : Colors.pink;
+          return Expanded(
+            child: Container(
+              margin: EdgeInsets.only(right: i == 0 ? 8 : 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isFirst
+                    ? const Color(0xFFE3F2FD)
+                    : const Color(0xFFFCE4EC),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(isFirst ? Icons.person : Icons.favorite,
+                          size: 14, color: fg),
+                      const SizedBox(width: 4),
+                      Text(name,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: fg)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _buildMiniRow('支出', exp, const Color(0xFFE53935)),
+                  _buildMiniRow('收入', inc, const Color(0xFF43A047)),
+                  _buildMiniRow('结余', inc - exp, fg),
+                ],
+              ),
+            ),
+          );
+        }),
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -216,7 +342,11 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildDateHeader(String dateKey, List<Transaction> txs, String todayStr) {
+  Widget _buildDateHeader(String dateKey, List<Transaction> txs, String todayStr,
+      {bool couple = false,
+      Map<String, Map<String, double>> dailyTotals = const {}}) {
+    final provider = Provider.of<AccountingProvider>(context, listen: false);
+    final daily = dailyTotals[dateKey];
     final date = DateTime.parse(dateKey);
     String label;
     if (dateKey == todayStr) {
@@ -238,8 +368,31 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(width: 6),
           Text('${txs.length}笔', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
           const Spacer(),
-          Text(total >= 0 ? '支出 ¥${total.toStringAsFixed(2)}' : '结余 ¥${(-total).toStringAsFixed(2)}',
-              style: TextStyle(fontSize: 11, color: total >= 0 ? const Color(0xFFE53935) : const Color(0xFF4CAF50))),
+          if (couple && daily != null && daily.isNotEmpty)
+            ...provider.payerNames.where((n) => daily.containsKey(n)).map((n) {
+              final isFirst = n == provider.payerNames.first;
+              final v = daily[n] ?? 0;
+              return Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(isFirst ? Icons.person : Icons.favorite,
+                        size: 11, color: isFirst ? Colors.blue : Colors.pink),
+                    const SizedBox(width: 2),
+                    Text('¥${v.toStringAsFixed(2)}',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: v >= 0
+                                ? const Color(0xFF4CAF50)
+                                : const Color(0xFFE53935))),
+                  ],
+                ),
+              );
+            })
+          else
+            Text(total >= 0 ? '支出 ¥${total.toStringAsFixed(2)}' : '结余 ¥${(-total).toStringAsFixed(2)}',
+                style: TextStyle(fontSize: 11, color: total >= 0 ? const Color(0xFFE53935) : const Color(0xFF4CAF50))),
         ],
       ),
     );
@@ -288,7 +441,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ],
           ),
-          trailing: _buildTrailing(tx),
+          trailing: _buildTrailing(tx, provider),
           onTap: () => _toggleSelection(tx.id!),
         ),
       );
@@ -322,7 +475,7 @@ class _HomePageState extends State<HomePage> {
               Text(tx.category, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
               if (tx.note.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: Text(tx.note, style: TextStyle(fontSize: 11, color: Colors.grey[500]))),
             ]),
-            trailing: _buildTrailing(tx),
+            trailing: _buildTrailing(tx, provider),
           ),
         ),
       ),

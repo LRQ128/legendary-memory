@@ -23,6 +23,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
   String _category = '其他';
   String _amountDisplay = '0.00';
   String _note = '';
+  String _payer = ''; // 情侣记账：本笔付款人
   late DateTime _date;
   Transaction? _editing; // 编辑模式下的原始记录
   final List<String> _images = []; // 附件图片路径
@@ -113,6 +114,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       _category = _editing!.category;
       _amountDisplay = _editing!.amount.toStringAsFixed(2);
       _note = _editing!.note;
+      _payer = _editing!.payer;
       _date = _editing!.date;
       _images.addAll(_editing!.images);
     } else {
@@ -253,6 +255,9 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       return;
     }
     final provider = Provider.of<AccountingProvider>(context, listen: false);
+    final effectivePayer = provider.coupleMode
+        ? (_payer.isEmpty ? provider.currentIdentity : _payer)
+        : '';
     final tx = Transaction(
       id: _editing?.id, // 编辑模式保留原ID
       type: _type == 'expense' ? 'expense' : 'income',
@@ -260,6 +265,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       category: _category,
       note: _note,
       date: _date,
+      payer: effectivePayer,
       images: _images,
     );
     try {
@@ -814,6 +820,36 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
     );
   }
 
+  Future<void> _pickPayer(AccountingProvider provider) async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('这笔账谁付的？'),
+        children: provider.payerNames.map((name) {
+          final isFirst = name == provider.payerNames.first;
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, name),
+            child: Row(
+              children: [
+                Icon(isFirst ? Icons.person : Icons.favorite,
+                    size: 18, color: isFirst ? Colors.blue : Colors.pink),
+                const SizedBox(width: 8),
+                Text(name, style: const TextStyle(fontSize: 15)),
+                if (name == (_payer.isEmpty
+                    ? provider.currentIdentity
+                    : _payer)) ...[
+                  const Spacer(),
+                  const Icon(Icons.check, size: 18, color: Colors.green),
+                ],
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+    if (selected != null) setState(() => _payer = selected);
+  }
+
   void _showNoteDialog() {
     final controller = TextEditingController(text: _note);
     showDialog(
@@ -874,7 +910,32 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       dateLabel = '${_date.month}/${_date.day}';
     }
 
+    final couple = Provider.of<AccountingProvider>(context).coupleMode;
+    final provider = Provider.of<AccountingProvider>(context);
+    final payerName = _payer.isEmpty ? provider.currentIdentity : _payer;
+    final payerIsFirst = payerName == provider.payerNames.first;
+
     final items = <Widget>[
+      if (couple) ...[
+        GestureDetector(
+          onTap: () => _pickPayer(provider),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(payerIsFirst ? Icons.person : Icons.favorite,
+                  size: 17,
+                  color: payerIsFirst ? Colors.blue : Colors.pink),
+              const SizedBox(width: 3),
+              Text(payerName,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: payerIsFirst ? Colors.blue : Colors.pink)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 14),
+      ],
       GestureDetector(
         onTap: _pickDate,
         child: Row(

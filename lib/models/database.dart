@@ -19,7 +19,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'daily_accounting.db');
     return await openDatabase(
       path,
-      version: 9,
+      version: 10,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -35,6 +35,7 @@ class DatabaseHelper {
         note TEXT DEFAULT '',
         date TEXT NOT NULL,
         account TEXT DEFAULT '默认',
+        payer TEXT DEFAULT '',
         createdAt TEXT NOT NULL,
         images TEXT DEFAULT '',
         remoteId TEXT DEFAULT NULL,
@@ -179,6 +180,14 @@ class DatabaseHelper {
       // 创建唯一索引——仅对非空 remoteId 生效，本地未同步的数据不受影响
       await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_remoteId ON transactions(remoteId) WHERE remoteId IS NOT NULL AND remoteId != ""');
     }
+    if (oldVersion < 10) {
+      // 情侣记账：付款人字段
+      final info = await db.rawQuery('PRAGMA table_info(transactions)');
+      final cols = info.map((r) => r['name'] as String).toSet();
+      if (!cols.contains('payer')) {
+        await db.execute("ALTER TABLE transactions ADD COLUMN payer TEXT DEFAULT ''");
+      }
+    }
   }
 
   // === Transaction CRUD ===
@@ -201,21 +210,77 @@ class DatabaseHelper {
     return await db.insert('transactions', tx.toMap());
   }
 
-  Future<List<Transaction>> getTransactions({String? month}) async {
+  Future<List<Transaction>> getTransactions({String? month, String? payer}) async {
     final db = await database;
-    String? where;
-    List<String>? whereArgs;
+    final conds = <String>[];
+    final args = <String>[];
     if (month != null) {
-      where = "date LIKE ?";
-      whereArgs = ['$month%'];
+      conds.add("date LIKE ?");
+      args.add('$month%');
+    }
+    if (payer != null && payer.isNotEmpty) {
+      conds.add("payer = ?");
+      args.add(payer);
     }
     final maps = await db.query(
       'transactions',
-      where: where,
-      whereArgs: whereArgs,
+      where: conds.isEmpty ? null : conds.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'date DESC',
     );
     return maps.map((m) => Transaction.fromMap(m)).toList();
+  }
+
+  /// 按月统计每位付款人的收入/支出
+  Future<Map<String, Map<String, double>>> getPayerSummary(String month) async {
+    final db = await database;
+    final maps = await db.query('transactions',
+        where: "date LIKE ?", whereArgs: ['$month%']);
+    final result = <String, Map<String, double>>{};
+    for (var m in maps) {
+      final payer = (m['payer'] as String?) ?? '';
+      final key = payer.isEmpty ? '未指定' : payer;
+      final e = result.putIfAbsent(key, () => {'income': 0.0, 'expense': 0.0});
+      final amt = (m['amount'] as num).toDouble();
+      if (m['type'] == 'income') {
+        e['income'] = e['income']! + amt;
+      } else {
+        e['expense'] = e['expense']! + amt;
+      }
+    }
+    return result;
+  }
+
+  /// 每位付款人的总记账条数
+  Future<Map<String, int>> getPayerCounts() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+        "SELECT payer, COUNT(*) AS c FROM transactions GROUP BY payer");
+    final result = <String, int>{};
+    for (var r in rows) {
+      final payer = (r['payer'] as String?) ?? '';
+      final key = payer.isEmpty ? '未指定' : payer;
+      result[key] = (r['c'] as int?) ?? 0;
+    }
+    return result;
+  }
+
+  /// 按天统计每位付款人的当日净额（收入为正、支出为负）
+  Future<Map<String, Map<String, double>>> getDailyPayerTotals(String month) async {
+    final db = await database;
+    final maps = await db.query('transactions',
+        where: "date LIKE ?", whereArgs: ['$month%']);
+    final result = <String, Map<String, double>>{};
+    for (var m in maps) {
+      final day = (m['date'] as String).substring(0, 10);
+      final payer = (m['payer'] as String?) ?? '';
+      final key = payer.isEmpty ? '未指定' : payer;
+      final e = result.putIfAbsent(day, () => <String, double>{});
+      final amt = (m['amount'] as num).toDouble();
+      final signed = m['type'] == 'income' ? amt : -amt;
+      e[key] = (e[key] ?? 0) + signed;
+    }
+    return result;
   }
 
   Future<List<Transaction>> getTransactionsByDate(DateTime date) async {

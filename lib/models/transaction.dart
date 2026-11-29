@@ -6,6 +6,7 @@ class Transaction {
   final String note;
   final DateTime date;
   final String account;
+  final String payer; // 付款人：瑞泉 / 京京，空字符串表示未指定
   final DateTime createdAt;
   final List<String> images;
 
@@ -22,6 +23,7 @@ class Transaction {
     this.note = '',
     required this.date,
     this.account = '默认',
+    this.payer = '',
     DateTime? createdAt,
     List<String>? images,
     this.remoteId,
@@ -40,6 +42,7 @@ class Transaction {
         'note': note,
         'date': date.toIso8601String(),
         'account': account,
+        'payer': payer,
         'createdAt': createdAt.toIso8601String(),
         'images': images.join('|'),
         'remoteId': remoteId,
@@ -58,6 +61,7 @@ class Transaction {
       note: map['note'] ?? '',
       date: DateTime.parse(map['date']),
       account: map['account'] ?? '默认',
+      payer: map['payer'] ?? '',
       createdAt: DateTime.parse(map['createdAt'] ?? map['date']),
       images: (imagesStr != null && imagesStr.isNotEmpty)
           ? imagesStr.split('|').where((s) => s.isNotEmpty).toList()
@@ -80,6 +84,7 @@ class Transaction {
         'note': note,
         'date': date.toIso8601String(),
         'account': account,
+        'payer': payer,
         'created_at': createdAt.toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -95,6 +100,7 @@ class Transaction {
       note: json['note'] ?? '',
       date: DateTime.parse(json['date']),
       account: json['account'] ?? '默认',
+      payer: json['payer'] ?? '',
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'])
           : DateTime.parse(json['date']),
@@ -116,6 +122,7 @@ class Transaction {
     String? note,
     DateTime? date,
     String? account,
+    String? payer,
     List<String>? images,
     String? remoteId,
     DateTime? updatedAt,
@@ -129,6 +136,7 @@ class Transaction {
         note: note ?? this.note,
         date: date ?? this.date,
         account: account ?? this.account,
+        payer: payer ?? this.payer,
         createdAt: createdAt,
         images: images ?? this.images,
         remoteId: remoteId ?? this.remoteId,

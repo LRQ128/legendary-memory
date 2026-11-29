@@ -11,7 +11,8 @@ class ProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count = Provider.of<AccountingProvider>(context).totalTransactionCount;
+    final provider = Provider.of<AccountingProvider>(context);
+    final count = provider.totalTransactionCount;
     final auth = context.watch<AuthService>();
     final sync = context.watch<SyncService>();
 
@@ -49,12 +50,165 @@ class ProfilePage extends StatelessWidget {
                       fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
-                Text('已记录 $count 条账单',
-                    style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                Text(
+                  provider.coupleMode
+                      ? '${provider.payerNames.last} 共同记账中'
+                      : '已记录 $count 条账单',
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: List.generate(provider.payerNames.length, (i) {
+                    final name = provider.payerNames[i];
+                    final isFirst = i == 0;
+                    final cnt = provider.payerCounts[name] ?? 0;
+                    return Expanded(
+                      child: Container(
+                        margin: EdgeInsets.only(right: i == 0 ? 8 : 0),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(isFirst ? Icons.person : Icons.favorite,
+                                    size: 14,
+                                    color: isFirst ? Colors.blue : Colors.pink),
+                                const SizedBox(width: 4),
+                                Text(name,
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text('$cnt 条',
+                                style: const TextStyle(
+                                    fontSize: 12, color: Colors.grey)),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ),
               ],
             ),
           ),
           const SizedBox(height: 16),
+
+          // ── 情侣记账：当前身份 ──
+          if (provider.coupleMode) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.badge_outlined, size: 18, color: Colors.blue),
+                        SizedBox(width: 6),
+                        Text('当前身份',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children:
+                          List.generate(provider.payerNames.length, (i) {
+                        final name = provider.payerNames[i];
+                        final selected = provider.currentIdentity == name;
+                        final isFirst = i == 0;
+                        return Expanded(
+                          child: GestureDetector(
+                            onTap: () => provider.setCurrentIdentity(name),
+                            child: Container(
+                              margin: EdgeInsets.only(right: i == 0 ? 8 : 0),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? const Color(0xFFE3F2FD)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: selected
+                                        ? Colors.blue
+                                        : Colors.grey.shade300),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                      isFirst
+                                          ? Icons.person
+                                          : Icons.favorite,
+                                      size: 18,
+                                      color: isFirst
+                                          ? Colors.blue
+                                          : Colors.pink),
+                                  const SizedBox(height: 4),
+                                  Text(name,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: selected
+                                              ? Colors.blue
+                                              : Colors.black87)),
+                                  if (selected)
+                                    const Text('当前身份',
+                                        style: TextStyle(
+                                            fontSize: 11, color: Colors.blue)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('登录后选择身份，记账时自动默认为对应身份',
+                        style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // ── 情侣记账模式开关 ──
+            Card(
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.favorite, color: Colors.pink, size: 18),
+                        Icon(Icons.favorite, color: Colors.blue, size: 18),
+                      ],
+                    ),
+                    title: const Text('情侣记账模式'),
+                    subtitle: Text(provider.coupleMode
+                        ? '已开启 · 你和${provider.payerNames.last}共同记账'
+                        : '关闭 · 只记自己的账'),
+                    value: provider.coupleMode,
+                    activeColor: Colors.pink,
+                    onChanged: (v) => provider.setCoupleMode(v),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Text(
+                      '记账时选择"${provider.payerNames[0]}付"或"${provider.payerNames[1]}付"，首页按月分别统计',
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Sync status
           Card(
